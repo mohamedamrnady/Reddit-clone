@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Link2,
@@ -54,6 +54,25 @@ export default function PostCard({
   const [actionError, setActionError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
 
+  useEffect(() => {
+    setJoined(post.viewerJoined);
+  }, [post.viewerJoined]);
+
+  // Keep every PostCard from the same community in sync when the user clicks Join on any one of them
+  useEffect(() => {
+    function handleMembershipChange(event: Event) {
+      const detail = (event as CustomEvent<{ communityId: string; joined: boolean }>).detail;
+      if (detail?.communityId === post.community.id) {
+        setJoined(detail.joined);
+      }
+    }
+
+    window.addEventListener('community:membership', handleMembershipChange);
+    return () => {
+      window.removeEventListener('community:membership', handleMembershipChange);
+    };
+  }, [post.community.id]);
+
   const postUrl = `/r/${post.community.name}/comments/${post.id}/${post.slug}`;
   const isAuthor = user?.id === post.author.id;
   const canEdit = isAuthor && post.status === 'ACTIVE';
@@ -72,11 +91,18 @@ export default function PostCard({
       return;
     }
 
-    setJoined(true);
+    const broadcast = (nextJoined: boolean) =>
+      window.dispatchEvent(
+        new CustomEvent('community:membership', {
+          detail: { communityId: post.community.id, joined: nextJoined },
+        })
+      );
+
+    broadcast(true);
     try {
       await joinCommunity(post.community.name);
     } catch {
-      setJoined(false);
+      broadcast(false);
     }
   }
 
