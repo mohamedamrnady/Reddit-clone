@@ -530,10 +530,10 @@ async function main() {
   }
 
   const existingPosts = await prisma.post.count();
-  if (existingPosts > 0) {
+  if (existingPosts > 0 && process.env.FORCE_SEED_POSTS !== '1') {
     console.log(
       `Skipping post seed: ${existingPosts} posts already exist. ` +
-        'Run "prisma migrate reset" for a clean reseed.'
+        'Run "prisma migrate reset" or set FORCE_SEED_POSTS=1 for a reseed.'
     );
     return;
   }
