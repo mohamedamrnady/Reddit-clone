@@ -15,13 +15,13 @@ import type { UserPostsQuery } from '../validations/post.validation.js';
 * Runs `findMany` and `count` in parallel via `Promise.all` to keep latency to a single round-trip.
 */
 export async function searchUsers(
-  _req: Request,
-  res: Response,
+  _request: Request,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
     // Coerced and defaulted by `validateQuery(searchUsersQuerySchema)`
-    const { q, page, limit } = res.locals.validatedQuery as SearchUsersQuery;
+    const { q, page, limit } = response.locals.validatedQuery as SearchUsersQuery;
     const skip = (page - 1) * limit;
 
     const where = {
@@ -51,7 +51,7 @@ export async function searchUsers(
 
     const totalPages = Math.ceil(total / limit);
 
-    res.status(200).json({
+    response.status(200).json({
       users,
       pagination: {
         page,
@@ -74,12 +74,12 @@ export async function searchUsers(
 * receive `isOwnProfile: true` (which reveals the "Edit Profile" button in `ProfilePage`).
 */
 export async function getUserProfile(
-  req: Request<{ username: string }>,
-  res: Response,
+  request: Request<{ username: string }>,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const { username } = req.params;
+    const { username } = request.params;
 
     // Case-insensitive lookup so `/u/Alice` and `/u/alice` resolve to the same profile
     const user = await prisma.user.findFirst({
@@ -109,7 +109,7 @@ export async function getUserProfile(
     });
 
     if (!user) {
-      res.status(404).json({ error: `User u/${username} not found` });
+      response.status(404).json({ error: `User u/${username} not found` });
       return;
     }
 
@@ -128,7 +128,7 @@ export async function getUserProfile(
       }),
     ]);
 
-    res.status(200).json({
+    response.status(200).json({
       user: {
         ...profile,
         counts: {
@@ -137,7 +137,7 @@ export async function getUserProfile(
           karma: (postKarma._sum.value ?? 0) + (commentKarma._sum.value ?? 0),
         },
         joinedCommunities: memberships.map((membership) => membership.community),
-        isOwnProfile: req.user?.id === user.id, // Drives "Edit Profile" button visibility on the client
+        isOwnProfile: request.user?.id === user.id, // Drives "Edit Profile" button visibility on the client
       },
     });
   } catch (error) {
@@ -151,13 +151,13 @@ export async function getUserProfile(
 * Delegates feed sorting and keyset pagination to `listPosts` scoped by `authorId`.
 */
 export async function getUserPosts(
-  req: Request<{ username: string }>,
-  res: Response,
+  request: Request<{ username: string }>,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const { username } = req.params;
-    const query = res.locals.validatedQuery as UserPostsQuery;
+    const { username } = request.params;
+    const query = response.locals.validatedQuery as UserPostsQuery;
 
     const user = await prisma.user.findFirst({
       where: { username: { equals: username, mode: 'insensitive' } },
@@ -165,7 +165,7 @@ export async function getUserPosts(
     });
 
     if (!user) {
-      res.status(404).json({ error: `User u/${username} not found` });
+      response.status(404).json({ error: `User u/${username} not found` });
       return;
     }
 
@@ -174,11 +174,11 @@ export async function getUserPosts(
       t: query.t,
       cursor: query.cursor,
       limit: query.limit,
-      viewerId: req.user?.id ?? null,
+      viewerId: request.user?.id ?? null,
       authorId: user.id,
     });
 
-    res.status(200).json(result);
+    response.status(200).json(result);
   } catch (error) {
     next(error);
   }
@@ -191,14 +191,14 @@ export async function getUserPosts(
 * so `ProfilePage` can link each comment straight back to its discussion thread.
 */
 export async function getUserComments(
-  req: Request<{ username: string }>,
-  res: Response,
+  request: Request<{ username: string }>,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const { username } = req.params;
-    const { cursor, limit } = res.locals.validatedQuery as UserCommentsQuery;
-    const viewerId = req.user?.id ?? null;
+    const { username } = request.params;
+    const { cursor, limit } = response.locals.validatedQuery as UserCommentsQuery;
+    const viewerId = request.user?.id ?? null;
 
     const user = await prisma.user.findFirst({
       where: { username: { equals: username, mode: 'insensitive' } },
@@ -206,7 +206,7 @@ export async function getUserComments(
     });
 
     if (!user) {
-      res.status(404).json({ error: `User u/${username} not found` });
+      response.status(404).json({ error: `User u/${username} not found` });
       return;
     }
 
@@ -257,7 +257,7 @@ export async function getUserComments(
       myVote: voteMap.get(comment.id) ?? 0,
     }));
 
-    res.status(200).json({ items, nextCursor });
+    response.status(200).json({ items, nextCursor });
   } catch (error) {
     next(error);
   }
@@ -270,13 +270,13 @@ export async function getUserComments(
 * Empty strings (`""`) are normalized to `null` so cleared fields don't leave blank strings in Postgres.
 */
 export async function updateMyProfile(
-  req: Request<unknown, unknown, UpdateProfileInput>,
-  res: Response,
+  request: Request<unknown, unknown, UpdateProfileInput>,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const userId = req.user!.id; // Guaranteed non-null because `requireAuth` ran first
-    const { displayName, bio, avatarUrl } = req.body;
+    const userId = request.user!.id; // Guaranteed non-null because `requireAuth` ran first
+    const { displayName, bio, avatarUrl } = request.body;
 
     // Only include fields explicitly sent in the PATCH body so omitted fields stay untouched
     const updateData: {
@@ -310,7 +310,7 @@ export async function updateMyProfile(
       },
     });
 
-    res.status(200).json({ user: updatedUser });
+    response.status(200).json({ user: updatedUser });
   } catch (error) {
     next(error);
   }

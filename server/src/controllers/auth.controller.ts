@@ -39,17 +39,17 @@ const PUBLIC_USER_SELECT = {
 * hashes the password with bcrypt (12 rounds), and returns `201 Created` with `{ token, user }`.
 */
 export async function register(
-    req: Request<unknown, unknown, RegisterInput>,
-    res: Response,
+    request: Request<unknown, unknown, RegisterInput>,
+    response: Response,
     next: NextFunction
 ): Promise<void> {
   try {
-    const { username, email, password, displayName, turnstileToken } = req.body;
+    const { username, email, password, displayName, turnstileToken } = request.body;
 
     // Verify Cloudflare Turnstile challenge before touching the database
-    const isHuman = await verifyTurnstileToken(turnstileToken, req.ip);
+    const isHuman = await verifyTurnstileToken(turnstileToken, request.ip);
     if (!isHuman) {
-      res.status(400).json({
+      response.status(400).json({
         error: 'Bot verification failed. Please complete the challenge and try again.',
       });
       return;
@@ -71,7 +71,7 @@ export async function register(
           existingUser.email.toLowerCase() === email.toLowerCase();
 
       // Return `field` alongside `error` so `AuthModal` can highlight the exact input box
-      res.status(409).json({
+      response.status(409).json({
         error: isEmailConflict
             ? 'Email is already registered'
             : 'Username is already taken',
@@ -97,7 +97,7 @@ export async function register(
       username: user.username,
     });
 
-    res.status(201).json({
+    response.status(201).json({
       token,
       user,
     });
@@ -114,12 +114,12 @@ export async function register(
 * `401 Invalid credentials` response to prevent attackers from enumerating valid accounts.
 */
 export async function login(
-    req: Request<unknown, unknown, LoginInput>,
-    res: Response,
+    request: Request<unknown, unknown, LoginInput>,
+    response: Response,
     next: NextFunction
 ): Promise<void> {
   try {
-    const { identifier, password } = req.body;
+    const { identifier, password } = request.body;
 
     // Allow users to sign in with either their email address or their handle
     const user = await prisma.user.findFirst({
@@ -132,14 +132,14 @@ export async function login(
     });
 
     if (!user) {
-      res.status(401).json({ error: 'Invalid credentials' });
+      response.status(401).json({ error: 'Invalid credentials' });
       return;
     }
 
     const isPasswordValid = await verifyPassword(password, user.passwordHash);
 
     if (!isPasswordValid) {
-      res.status(401).json({ error: 'Invalid credentials' });
+      response.status(401).json({ error: 'Invalid credentials' });
       return;
     }
 
@@ -149,7 +149,7 @@ export async function login(
     });
 
     // Manually pick public fields since `user` above included `passwordHash` for verification
-    res.status(200).json({
+    response.status(200).json({
       token,
       user: {
         id: user.id,
@@ -170,10 +170,10 @@ export async function login(
 /*!
 * @brief `GET /api/auth/me` — Return the currently authenticated user
 *
-* Protected by `requireAuth`, which already verified the JWT and hydrated `req.user`.
+* Protected by `requireAuth`, which already verified the JWT and hydrated `request.user`.
 */
-export function getMe(req: Request, res: Response): void {
-  res.status(200).json({ user: req.user });
+export function getMe(request: Request, response: Response): void {
+  response.status(200).json({ user: request.user });
 }
 
 /*!
@@ -183,12 +183,12 @@ export function getMe(req: Request, res: Response): void {
 * so this endpoint cannot be abused to probe registered email addresses.
 */
 export async function forgotPassword(
-  req: Request<unknown, unknown, ForgotPasswordInput>,
-  res: Response,
+  request: Request<unknown, unknown, ForgotPasswordInput>,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const { email } = req.body;
+    const { email } = request.body;
 
     const user = await prisma.user.findFirst({
       where: { email: { equals: email, mode: 'insensitive' } },
@@ -200,7 +200,7 @@ export async function forgotPassword(
       await sendPasswordResetOtpEmail(user.email, otp); // Emails via SMTP or logs to console in dev
     }
 
-    res.status(200).json({
+    response.status(200).json({
       message: 'If an account with that email exists, a 6-digit code has been sent.',
     });
   } catch (error) {
@@ -215,19 +215,19 @@ export async function forgotPassword(
 * On failure, reports `attemptsLeft` so the UI knows when to force requesting a fresh code.
 */
 export function verifyResetOtp(
-  req: Request<unknown, unknown, VerifyOtpInput>,
-  res: Response
+  request: Request<unknown, unknown, VerifyOtpInput>,
+  response: Response
 ): void {
-  const { email, otp } = req.body;
+  const { email, otp } = request.body;
   const result = verifyPasswordResetOtp(email, otp);
 
   if (result.ok) {
-    res.status(200).json({ message: 'OTP verified. You may now set a new password.' });
+    response.status(200).json({ message: 'OTP verified. You may now set a new password.' });
     return;
   }
 
   if (result.reason === 'max_attempts') {
-    res.status(400).json({
+    response.status(400).json({
       error: 'Too many failed attempts. Please request a new code.',
       attemptsLeft: 0, // Signals `AuthModal` to bounce the user back to Step 1
     });
@@ -236,7 +236,7 @@ export function verifyResetOtp(
 
   if (result.reason === 'invalid') {
     const left = result.attemptsLeft ?? 0;
-    res.status(400).json({
+    response.status(400).json({
       error: `Invalid code. ${left} ${left === 1 ? 'attempt' : 'attempts'} remaining.`,
       attemptsLeft: left,
     });
@@ -244,7 +244,7 @@ export function verifyResetOtp(
   }
 
   // Covers both `'missing'` and `'expired'` with one clear message
-  res.status(400).json({
+  response.status(400).json({
     error: 'Code is invalid or has expired. Please request a new one.',
   });
 }
@@ -256,15 +256,15 @@ export function verifyResetOtp(
 * Clears the OTP record immediately after updating `User.passwordHash` so it cannot be reused.
 */
 export async function resetPassword(
-  req: Request<unknown, unknown, ResetPasswordInput>,
-  res: Response,
+  request: Request<unknown, unknown, ResetPasswordInput>,
+  response: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const { email, newPassword } = req.body;
+    const { email, newPassword } = request.body;
 
     if (!isPasswordResetVerified(email)) {
-      res.status(400).json({
+      response.status(400).json({
         error: 'Please verify your OTP first or request a new code.',
       });
       return;
@@ -277,7 +277,7 @@ export async function resetPassword(
 
     if (!user) {
       clearPasswordResetOtp(email); // Defensive cleanup in case account was deleted mid-flow
-      res.status(404).json({ error: 'Account not found' });
+      response.status(404).json({ error: 'Account not found' });
       return;
     }
 
@@ -290,7 +290,7 @@ export async function resetPassword(
 
     clearPasswordResetOtp(user.email); // One-time use: burn the verified OTP right away
 
-    res.status(200).json({
+    response.status(200).json({
       message: 'Password updated successfully. You can now log in.',
     });
   } catch (error) {

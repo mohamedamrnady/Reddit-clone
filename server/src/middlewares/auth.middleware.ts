@@ -2,8 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/db.js';
 import { verifyAuthToken } from '../utils/jwt.js';
 
-// Shape attached to `req.user` after token verification.
-// Explicitly omits `passwordHash` so downstream controllers can safely serialize `req.user`.
+// Shape attached to `request.user` after token verification.
+// Explicitly omits `passwordHash` so downstream controllers can safely serialize `request.user`.
 export interface AuthenticatedUser {
   id: string;
   username: string;
@@ -15,7 +15,7 @@ export interface AuthenticatedUser {
 }
 
 // Augment Express's global `Request` interface so all route handlers across the team
-// get typed `req.user` automatically without casting `req as any`.
+// get typed `request.user` automatically without casting `request as any`.
 declare global {
   namespace Express {
     interface Request {
@@ -25,8 +25,8 @@ declare global {
 }
 
 // Pull the raw JWT out of `Authorization: Bearer <token>`, returning `null` if absent or malformed
-function extractBearerToken(req: Request): string | null {
-  const authHeader = req.headers.authorization;
+function extractBearerToken(request: Request): string | null {
+  const authHeader = request.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return null;
@@ -58,33 +58,33 @@ async function findUserFromToken(token: string): Promise<AuthenticatedUser | nul
 /*!
 * @brief Hard auth gate for protected routes (creating posts, voting, editing profile, etc.)
 *
-* Verifies `Authorization: Bearer <token>`, attaches `req.user`, and short-circuits
+* Verifies `Authorization: Bearer <token>`, attaches `request.user`, and short-circuits
 * with `401 Unauthorized` if the token is missing, invalid, expired, or orphaned.
 */
 export async function requireAuth(
-    req: Request,
-    res: Response,
+    request: Request,
+    response: Response,
     next: NextFunction
 ): Promise<void> {
   try {
-    const token = extractBearerToken(req);
+    const token = extractBearerToken(request);
 
     if (!token) {
-      res.status(401).json({ error: 'Authentication required' }); // Caller didn't send a Bearer header
+      response.status(401).json({ error: 'Authentication required' }); // Caller didn't send a Bearer header
       return;
     }
 
     const user = await findUserFromToken(token);
 
     if (!user) {
-      res.status(401).json({ error: 'User account no longer exists' }); // Valid JWT, but row was deleted
+      response.status(401).json({ error: 'User account no longer exists' }); // Valid JWT, but row was deleted
       return;
     }
 
-    req.user = user; // Downstream handlers can safely use `req.user!`
+    request.user = user; // Downstream handlers can safely use `request.user!`
     next();
   } catch {
-    res.status(401).json({ error: 'Invalid or expired token' }); // Signature mismatch or past `exp`
+    response.status(401).json({ error: 'Invalid or expired token' }); // Signature mismatch or past `exp`
   }
 }
 
@@ -92,16 +92,16 @@ export async function requireAuth(
 * @brief Soft auth middleware for public routes that personalize responses when logged in
 *
 * Never rejects a request:
-* - Valid Bearer token -> populates `req.user` (e.g. for `isOwnProfile`, `myVote`, `viewerJoined`)
-* - Missing/expired/invalid token -> leaves `req.user` undefined and continues normally
+* - Valid Bearer token -> populates `request.user` (e.g. for `isOwnProfile`, `myVote`, `viewerJoined`)
+* - Missing/expired/invalid token -> leaves `request.user` undefined and continues normally
 */
 export async function optionalAuth(
-    req: Request,
-    _res: Response,
+    request: Request,
+    _response: Response,
     next: NextFunction
 ): Promise<void> {
   try {
-    const token = extractBearerToken(req);
+    const token = extractBearerToken(request);
 
     if (!token) {
       next(); // Anonymous visitor; nothing to hydrate
@@ -111,7 +111,7 @@ export async function optionalAuth(
     const user = await findUserFromToken(token);
 
     if (user) {
-      req.user = user;
+      request.user = user;
     }
   } catch {
     // Deliberately swallow JWT errors so stale tokens in `localStorage` don't break public pages
